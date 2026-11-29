@@ -1,0 +1,24 @@
+[package]
+name = "cw2-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Class Widgets 2 Rust GUI (rinui-host)"
+
+[dependencies]
+cw2-core = { path = "../cw2-core" }
+rinui-host = "0.1.0-alpha.2"
+cxx = "1.0"
+cxx-qt = "0.10.0"
+cxx-qt-lib = { version = "0.10.0", features = ["qt_full"] }
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+env_logger.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tray-icon = "0.27"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10.0"

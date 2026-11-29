@@ -1,0 +1,24 @@
+# Rust
+target/
+
+# 本地构建产物
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.lib
+
+# 日志与临时文件
+*.log
+logs/
+*.tmp
+
+# 开发用页面探针
+crates/cw2-app/qml-cw/_cw2_page_probe.qml
+
+# IDE
+.vscode/
+.idea/
+*.user
+# 本地打包产物
+dist/
