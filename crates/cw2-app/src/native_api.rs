@@ -48,6 +48,11 @@ pub mod ffi {
         fn editor_restore_default_subjects() -> bool;
         fn editor_max_week_cycle() -> i32;
         fn editor_mark_saved();
+        // ---- 课表导入 / 导出 ----
+        fn import_validate(path: &str, format: &str) -> bool;
+        fn import_max_week_cycle(path: &str, format: &str) -> i32;
+        fn import_schedule_file(path: &str, format: &str, name: &str, start_date: &str, max_weeks: i32) -> bool;
+        fn export_cses(path: &str, target: &str) -> bool;
         fn editor_save() -> bool;
 
         // ---- 课表文件管理 ----
@@ -225,6 +230,47 @@ fn editor_max_week_cycle() -> i32 {
 }
 fn editor_mark_saved() {
     crate::editor::mark_saved()
+}
+
+fn schedules_dir() -> std::path::PathBuf {
+    crate::core_api::core_data_dir_path().join("configs").join("schedules")
+}
+
+fn import_validate(path: &str, format: &str) -> bool {
+    crate::import::validate(path, format)
+}
+
+fn import_max_week_cycle(path: &str, format: &str) -> i32 {
+    crate::import::max_week_cycle(path, format) as i32
+}
+
+fn import_schedule_file(
+    path: &str,
+    format: &str,
+    name: &str,
+    start_date: &str,
+    max_weeks: i32,
+) -> bool {
+    match crate::import::import_file(path, format, name, start_date, max_weeks as i64, &schedules_dir()) {
+        Ok(()) => {
+            crate::core_api::core_load_schedule(name);
+            true
+        }
+        Err(err) => {
+            log::warn!("导入课表失败: {err}");
+            false
+        }
+    }
+}
+
+fn export_cses(path: &str, target: &str) -> bool {
+    match crate::import::export_cses(path, target) {
+        Ok(()) => true,
+        Err(err) => {
+            log::warn!("导出课表失败: {err}");
+            false
+        }
+    }
 }
 fn editor_save() -> bool {
     crate::editor::save()

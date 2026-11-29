@@ -37,6 +37,7 @@ pub fn poll_actions() -> Vec<TrayAction> {
     let mut actions = Vec::new();
 
     while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+        log::info!("tray event: {ev:?}");
         if let TrayIconEvent::Click {
             button: MouseButton::Left | MouseButton::Right,
             button_state: MouseButtonState::Up,

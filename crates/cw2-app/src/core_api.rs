@@ -472,6 +472,11 @@ pub fn core_manager_current_name() -> String {
     with_state(|state| state.store.config.schedule.current_schedule.clone())
 }
 
+/// 数据目录（PathBuf 版本，供 Rust 内部使用）。
+pub fn core_data_dir_path() -> PathBuf {
+    with_state(|state| state.paths.data_dir.clone())
+}
+
 pub fn core_data_dir() -> String {
     with_state(|state| state.paths.data_dir.display().to_string())
 }

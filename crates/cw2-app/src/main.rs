@@ -8,6 +8,7 @@
 mod backend;
 mod core_api;
 mod editor;
+mod import;
 mod native_api;
 mod tray;
 
@@ -254,6 +255,27 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     if std::env::var("CW2_OPEN_PANEL_ON_START").is_ok() {
         native_api::schedule_open_panel(1200);
         log::info!("已请求打开快捷面板（调试开关，1.2s 后）");
+    }
+
+    // 调试开关：导入一个课表文件，验证 CSES/JSON 解析
+    if let Ok(path) = std::env::var("CW2_TEST_IMPORT") {
+        if !path.is_empty() {
+            let format = if path.to_lowercase().ends_with(".yaml") || path.to_lowercase().ends_with(".yml") {
+                "cses"
+            } else {
+                "cw2"
+            };
+            let dir = data_dir.join("configs").join("schedules");
+            let start = cw2_core::schedule::service::now_local();
+            let start_date = start.format("%Y-%m-%d").to_string();
+            match import::import_file(&path, format, "Imported Test", &start_date, 2, &dir) {
+                Ok(()) => {
+                    log::info!("测试导入成功: {path}");
+                    core_api::core_load_schedule("Imported Test");
+                }
+                Err(err) => log::error!("测试导入失败: {err}"),
+            }
+        }
     }
 
     // 调试开关：逐页加载设置/课表页面，验证原版页面是否可用

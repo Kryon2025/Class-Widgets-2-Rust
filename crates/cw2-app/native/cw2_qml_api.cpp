@@ -1,5 +1,14 @@
 #include "cw2_qml_api.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <commdlg.h>
+
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
@@ -216,32 +225,118 @@ Cw2ScheduleIO::Cw2ScheduleIO(QObject* parent)
 {
 }
 
-int Cw2ScheduleIO::getImportMaxWeekCycle(const QString&)
+namespace {
+using GetOpenFileNameWFn = BOOL(WINAPI*)(LPOPENFILENAMEW);
+using GetSaveFileNameWFn = BOOL(WINAPI*)(LPOPENFILENAMEW);
+
+GetOpenFileNameWFn openFileDialogFn()
 {
-    return 20;
+    static GetOpenFileNameWFn fn = []() -> GetOpenFileNameWFn {
+        HMODULE module = LoadLibraryW(L"comdlg32.dll");
+        return module ? reinterpret_cast<GetOpenFileNameWFn>(GetProcAddress(module, "GetOpenFileNameW"))
+                      : nullptr;
+    }();
+    return fn;
 }
 
-QString Cw2ScheduleIO::selectImportFile(const QString&)
+GetSaveFileNameWFn saveFileDialogFn()
 {
-    return {};
+    static GetSaveFileNameWFn fn = []() -> GetSaveFileNameWFn {
+        HMODULE module = LoadLibraryW(L"comdlg32.dll");
+        return module ? reinterpret_cast<GetSaveFileNameWFn>(GetProcAddress(module, "GetSaveFileNameW"))
+                      : nullptr;
+    }();
+    return fn;
 }
 
-bool Cw2ScheduleIO::validateImportFile(const QString&, const QString&)
+QString pickOpenFile(const QString& filter, const QString& title)
 {
-    return false;
+    wchar_t buffer[4096] = { 0 };
+    OPENFILENAMEW dialog = { 0 };
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = GetActiveWindow();
+    dialog.lpstrFilter = reinterpret_cast<LPCWSTR>(filter.utf16());
+    dialog.lpstrFile = buffer;
+    dialog.nMaxFile = 4096;
+    dialog.lpstrTitle = reinterpret_cast<LPCWSTR>(title.utf16());
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    const auto fn = openFileDialogFn();
+    if (!fn || !fn(&dialog))
+        return {};
+    return QString::fromWCharArray(buffer);
 }
 
-bool Cw2ScheduleIO::importScheduleFile(const QString&, const QString&, const QString&,
-                                       const QString&, int)
+QString pickSaveFile(const QString& filter, const QString& title, const QString& defaultName)
 {
-    qWarning("importScheduleFile: not implemented yet");
-    return false;
+    wchar_t buffer[4096] = { 0 };
+    const int length = qMin(defaultName.size(), 4095);
+    defaultName.left(length).toWCharArray(buffer);
+    OPENFILENAMEW dialog = { 0 };
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = GetActiveWindow();
+    dialog.lpstrFilter = reinterpret_cast<LPCWSTR>(filter.utf16());
+    dialog.lpstrFile = buffer;
+    dialog.nMaxFile = 4096;
+    dialog.lpstrTitle = reinterpret_cast<LPCWSTR>(title.utf16());
+    dialog.lpstrDefExt = L"yaml";
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    const auto fn = saveFileDialogFn();
+    if (!fn || !fn(&dialog))
+        return {};
+    return QString::fromWCharArray(buffer);
+}
+} // namespace
+
+static QString formatForFile(const QString& file)
+{
+    return file.endsWith(QStringLiteral(".yaml"), Qt::CaseInsensitive)
+            || file.endsWith(QStringLiteral(".yml"), Qt::CaseInsensitive)
+        ? QStringLiteral("cses")
+        : QStringLiteral("cw2");
 }
 
-bool Cw2ScheduleIO::exportToCSES(const QString&)
+int Cw2ScheduleIO::getImportMaxWeekCycle(const QString& file)
 {
-    qWarning("exportToCSES: not implemented yet");
-    return false;
+    QByteArray pathStorage;
+    QByteArray formatStorage;
+    return import_max_week_cycle(rstrv(file, pathStorage), rstrv(formatForFile(file), formatStorage));
+}
+
+QString Cw2ScheduleIO::selectImportFile(const QString& formatId)
+{
+    const bool cses = formatId.compare(QStringLiteral("cses"), Qt::CaseInsensitive) == 0;
+    const QString filter = cses
+        ? QStringLiteral("CSES (*.yaml *.yml);;All files (*)")
+        : QStringLiteral("CW2 JSON (*.json);;All files (*)");
+    return pickOpenFile(filter, QCoreApplication::translate("ScheduleSetupDialog", "Import Schedule"));
+}
+
+bool Cw2ScheduleIO::validateImportFile(const QString& file, const QString& formatId)
+{
+    QByteArray a, b;
+    return import_validate(rstrv(file, a), rstrv(formatId, b));
+}
+
+bool Cw2ScheduleIO::importScheduleFile(const QString& file, const QString& formatId,
+                                       const QString& name, const QString& startDate, int maxWeekCycle)
+{
+    QByteArray a, b, c, d;
+    return import_schedule_file(rstrv(file, a), rstrv(formatId, b), rstrv(name, c),
+                                rstrv(startDate, d), maxWeekCycle);
+}
+
+bool Cw2ScheduleIO::exportToCSES(const QString& filename)
+{
+    const QString source = rstr(core_data_dir()) + QStringLiteral("/configs/schedules/")
+        + filename + QStringLiteral(".json");
+    const QString target = pickSaveFile(
+        QStringLiteral("CSES (*.yaml *.yml);;All files (*)"),
+        QCoreApplication::translate("ExportScheduleDialog", "Export Schedule"),
+        filename + QStringLiteral(".yaml"));
+    if (target.isEmpty())
+        return false;
+    QByteArray a, b;
+    return export_cses(rstrv(source, a), rstrv(target, b));
 }
 
 // ------------------------------------------------------- Cw2ScheduleManager
@@ -1622,6 +1717,32 @@ void Cw2AppCentral::emitTrayShortcutRequested(const QString& shortcutId)
 void Cw2AppCentral::emitTogglePanelAtCursor()
 {
     emit togglePanel(QVariant(QCursor::pos()));
+    // The quick panel is a plain window: bring it to the front and topmost so it
+    // is not hidden behind fullscreen apps on classroom touch PCs.
+    QTimer::singleShot(150, []() {
+        const QString expected = QCoreApplication::translate("TrayPanel", "Quick Access Panel");
+        for (QWindow* window : QGuiApplication::topLevelWindows()) {
+            auto* quick = qobject_cast<QQuickWindow*>(window);
+            if (!quick || quick->findChild<QObject*>("widgetsLoader"))
+                continue;
+            const QString title = window->title();
+            if (!expected.isEmpty() && title != expected && title != QStringLiteral("Quick Access Panel"))
+                continue;
+            qWarning("panel: title='%s' visible=%d pos=(%d,%d)", qPrintable(title), int(window->isVisible()), window->x(), window->y());
+            if (!window->isVisible()) {
+                // QML hides the panel again when the app is not the foreground app
+                // (common on classroom PCs); re-show it here after activation.
+                window->setVisible(true);
+            }
+            const auto hwnd = reinterpret_cast<HWND>(static_cast<quintptr>(window->winId()));
+            // Force the panel above everything (classroom touch PCs often run fullscreen apps).
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SwitchToThisWindow(hwnd, TRUE);
+            SetForegroundWindow(hwnd);
+            break;
+        }
+    });
 }
 
 // ------------------------------------------------------- Cw2MaskController
