@@ -152,7 +152,8 @@ void Cw2Configs::reloadFromCore()
 
 void Cw2Configs::pollRevision()
 {
-    const quint64 revision = core_config_revision();
+    // core_poll() also drains tray actions (quick panel) and detects config changes.
+    const quint64 revision = core_poll();
     if (revision == m_revision)
         return;
     m_revision = revision;
@@ -1717,9 +1718,11 @@ void Cw2AppCentral::emitTrayShortcutRequested(const QString& shortcutId)
 void Cw2AppCentral::emitTogglePanelAtCursor()
 {
     emit togglePanel(QVariant(QCursor::pos()));
-    // The quick panel is a plain window: bring it to the front and topmost so it
-    // is not hidden behind fullscreen apps on classroom touch PCs.
-    QTimer::singleShot(150, []() {
+
+    // The quick panel is a plain window that the QML hides again when the app is
+    // not the foreground app (common on classroom PCs). Re-show it a few times and
+    // pin it on top so it is always reachable.
+    const auto raisePanel = []() {
         const QString expected = QCoreApplication::translate("TrayPanel", "Quick Access Panel");
         for (QWindow* window : QGuiApplication::topLevelWindows()) {
             auto* quick = qobject_cast<QQuickWindow*>(window);
@@ -1728,21 +1731,18 @@ void Cw2AppCentral::emitTogglePanelAtCursor()
             const QString title = window->title();
             if (!expected.isEmpty() && title != expected && title != QStringLiteral("Quick Access Panel"))
                 continue;
-            qWarning("panel: title='%s' visible=%d pos=(%d,%d)", qPrintable(title), int(window->isVisible()), window->x(), window->y());
-            if (!window->isVisible()) {
-                // QML hides the panel again when the app is not the foreground app
-                // (common on classroom PCs); re-show it here after activation.
+            if (!window->isVisible())
                 window->setVisible(true);
-            }
             const auto hwnd = reinterpret_cast<HWND>(static_cast<quintptr>(window->winId()));
-            // Force the panel above everything (classroom touch PCs often run fullscreen apps).
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             SwitchToThisWindow(hwnd, TRUE);
             SetForegroundWindow(hwnd);
             break;
         }
-    });
+    };
+    QTimer::singleShot(120, raisePanel);
+    QTimer::singleShot(400, raisePanel);
+    QTimer::singleShot(900, raisePanel);
 }
 
 // ------------------------------------------------------- Cw2MaskController

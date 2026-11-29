@@ -18,7 +18,10 @@ Window {
     maximizeVisible: false
 
     onActiveChanged: {
-        if (!active && Qt.application.active !== true) {
+        // 原版在应用非前台时会立刻隐藏；Rust 版通过托盘图标唤起时系统不一定把应用
+        // 置前台，导致面板一闪而过。这里改为：只有应用仍在前台、面板失去焦点时才收起，
+        // 否则保持置顶，用户点关闭按钮或快捷方式后再隐藏。
+        if (!active && Qt.application.active === true) {
             hide()
         }
     }
